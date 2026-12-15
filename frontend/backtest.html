@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backtest — YumaWatch</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>YumaWatch <small>— backtest</small></h1>
+  <p>Detectors are scored against five real, dated anomaly cases from Bittensor history
+  (sources in the table). The tuning/holdout split exists so thresholds are never tuned
+  on the cases they are scored against.</p>
+</header>
+<nav>
+  <a href="index.html">Overview</a>
+  <a href="incidents.html">Incidents</a>
+  <a href="subnet.html">Subnet view</a>
+  <a class="active" href="backtest.html">Backtest</a>
+</nav>
+
+<div id="loading">Loading backtest data…</div>
+<div id="content" style="display:none">
+  <div class="note"><strong>Status: <span id="status"></span>.</strong> <span id="note"></span></div>
+
+  <h2>Ground-truth cases</h2>
+  <table id="cases">
+    <thead><tr><th>Case</th><th>Date</th><th>Detector</th><th>Expected signal</th><th>Split</th><th>Detected?</th><th>Lead time</th><th>Source</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="muted">Split rule: thresholds are tuned ONLY on the tuning cases (B, C, E) and scored on the
+  holdout cases (A, D). A detector that only fires on cases it was tuned against has proven nothing.</p>
+
+  <h2>State checks verifiable in the sampled window</h2>
+  <p class="muted">The case events themselves predate sampling (sampling started 2026-12-07; the newest
+  case is 2026-12-02), but some case CONDITIONS are still true in the sampled window and can be
+  checked now — e.g. Roa SN57 is still in 100% miner burn, which is exactly the state D2's
+  persistent-high-burn signal is built to report.</p>
+  <table id="checks">
+    <thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>Observed alert rates (false-positive table, sampled window)</h2>
+  <p class="muted">These are raw observed rates — alerts per subnet-week on the sampled window.
+  They are NOT calibrated false-positive probabilities; calibration against the labeled cases
+  above is the Phase 3 step (Dec 25–Jan 2), once archive data for the case windows exists.</p>
+  <table id="fp">
+    <thead><tr><th>Detector</th><th>Incidents in window</th><th>Observed rate / subnet-week</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<footer>
+  YumaWatch — Track 2 (Developer Tools &amp; Infrastructure), 2026 Bittensor Global Hackathon.
+</footer>
+
+<script>
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+fetch("data/backtest.json").then(r => r.json()).then(bt => {
+  document.getElementById("loading").style.display = "none";
+  document.getElementById("content").style.display = "block";
+  document.getElementById("status").textContent = bt.status;
+  document.getElementById("note").textContent = bt.note;
+  document.querySelector("#cases tbody").innerHTML = bt.cases.map(c =>
+    "<tr><td><strong>" + esc(c.id) + "</strong><br>" + esc(c.title) + "</td><td>" + esc(c.date) +
+    "</td><td>" + esc(c.detector) + "</td><td>" + esc(c.expected_signal) + "</td><td>" + esc(c.split) +
+    "</td><td>" + (c.detected == null ? "pending" : (c.detected ? "YES" : "NO")) + "</td><td>" +
+    (c.lead_time_minutes == null ? "—" : c.lead_time_minutes + " min (" + c.lead_time_tempos + " tempos)") +
+    "</td><td>" + esc(c.source) + "</td></tr>").join("");
+  document.querySelector("#checks tbody").innerHTML = (bt.state_checks || []).map(s =>
+    "<tr><td>" + esc(s.check) + "</td><td>" + esc(s.result || (s.passed ? "PASS" : "FAIL")) + "</td><td>" + esc(s.detail || "") +
+    "</td></tr>").join("");
+  return fetch("data/incidents.json").then(r => r.json());
+}).then(doc => {
+  const counts = {};
+  (doc.incidents || []).forEach(i => { counts[i.detector] = (counts[i.detector] || 0) + 1; });
+  document.querySelector("#fp tbody").innerHTML = ["D1","D2","D3","D4","D5","D6"].map(d =>
+    "<tr><td><strong>" + d + "</strong></td><td>" + (counts[d] || 0) + "</td><td>" +
+    (doc.fp_rates_per_subnet_week[d] == null ? "—" : doc.fp_rates_per_subnet_week[d]) + "</td></tr>").join("");
+}).catch(err => {
+  document.getElementById("loading").textContent = "Failed to load data/backtest.json — serve this directory with a static server (e.g. python3 -m http.server) and reload. Error: " + err;
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YumaWatch — Bittensor subnet anomaly detection</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>YumaWatch <small>— real-time anomaly detection for Bittensor subnets</small></h1>
+  <p>Open-source, free, multi-signal anomaly detection for subnet operators and stakers.
+  Six detector classes watch per-tempo metagraph snapshots; every alert is explainable:
+  what deviated, by how much, and the observed alert rate for that detector.
+  No TAO, no wallet, no chain writes — it only reads public metagraph state.</p>
+</header>
+<nav>
+  <a class="active" href="index.html">Overview</a>
+  <a href="incidents.html">Incidents</a>
+  <a href="subnet.html">Subnet view</a>
+  <a href="backtest.html">Backtest</a>
+</nav>
+
+<div id="loading">Loading detector output…</div>
+<div id="content" style="display:none">
+  <div class="cards" id="cards"></div>
+  <div class="note" id="window-note"></div>
+
+  <h2>Incidents by detector</h2>
+  <table id="by-detector">
+    <thead><tr><th>Detector</th><th>What it watches</th><th>Incidents</th><th>Observed rate / subnet-week</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>Latest incidents</h2>
+  <table id="latest">
+    <thead><tr><th>ID</th><th>Severity</th><th>Detector</th><th>Subnet</th><th>Title</th><th>Deviation</th><th>Sampled at (UTC)</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p><a href="incidents.html">See all incidents &amp; the D4 suspected-copying watchlist →</a></p>
+
+  <h2>Subnets</h2>
+  <table id="subnets">
+    <thead><tr><th>Subnet</th><th>Name</th><th>Tempos sampled</th><th>Incidents</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<footer>
+  YumaWatch — Track 2 (Developer Tools &amp; Infrastructure), 2026 Bittensor Global Hackathon.
+  Data: public Bittensor metagraph snapshots, sampled once per subnet tempo.
+  The sampler and detector source live in the YumaWatch repository (publish pending —
+  repo creation is a separate step after this build is verified).
+  Alert rates are <em>observed</em> rates on the sampled window, not calibrated false-positive
+  probabilities — calibration against labeled cases runs in the Dec 25 backtest phase.
+</footer>
+
+<script>
+const DET_INFO = {
+  D1: "Emission jumps — halts, owner-share jumps, established-miner emission moves",
+  D2: "Miner burn — burn jumps, miner-share collapse, persistent high burn",
+  D3: "Consensus / trust — mean-consensus drops, stale validators, validators going silent",
+  D4: "Suspected weight-copying — exact-duplicate rich weight vectors + mutual-bond gate",
+  D5: "Deregistration risk — price-proxy EMA rank, new-registration pressure, immunity",
+  D6: "Large flows — material coldkey stake moves (relative + absolute floors)"
+};
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function sevBadge(s){ return '<span class="sev sev-' + s + '">' + esc(s) + '</span>'; }
+
+fetch("data/incidents.json").then(r => r.json()).then(doc => {
+  document.getElementById("loading").style.display = "none";
+  document.getElementById("content").style.display = "block";
+  const incs = doc.incidents || [];
+  const byDet = {};
+  incs.forEach(i => { byDet[i.detector] = (byDet[i.detector] || 0) + 1; });
+  document.getElementById("cards").innerHTML =
+    '<div class="card"><div class="big">' + incs.length + '</div><div class="label">incidents in window</div></div>' +
+    '<div class="card"><div class="big">' + doc.subnets + '</div><div class="label">subnets sampled (' + doc.subnets_with_baseline + ' with baseline ≥10 tempos)</div></div>' +
+    '<div class="card"><div class="big">' + doc.db_rows + '</div><div class="label">snapshots in DB</div></div>' +
+    '<div class="card"><div class="big">' + (doc.watchlist || []).length + '</div><div class="label">D4 watchlist pairs (suspected, not alerts)</div></div>' +
+    '<div class="card"><div class="big">' + doc.window_weeks + '</div><div class="label">weeks of sampled window</div></div>';
+  const d5 = incs.filter(i => i.detector === "D5");
+  document.getElementById("window-note").innerHTML =
+    "<strong>Honest numbers:</strong> rates below are the observed alert counts per subnet-week on this " +
+    esc(doc.window_weeks) + "-week window. " +
+    (d5.length ?
+      "D5 (deregistration risk) fired its first " + d5.length + " incidents here — " +
+      d5.map(i => "SN" + i.subnet + " (" + esc(i.subnet_name || "") + "): " + esc(i.deviation)).join("; ") +
+      ". All are price_ema_fall warnings evaluated at the final tempo; none was bottom-3 by price-proxy EMA " +
+      "level, so no bottom-rank alert fired, and every sampled subnet's immunity has long expired. " +
+      "The price proxy is a stake ratio, not a market price; calibration is Phase 3." :
+      "D5 (deregistration risk) has 0 incidents here — no sampled subnet was both bottom-3 by price-proxy " +
+      "EMA and falling &gt;10% in the window, and every sampled subnet's immunity has long expired. " +
+      "That is a quiet window, not a broken detector.") +
+    " The trigger conditions are documented in <a href='backtest.html'>Backtest</a> and docs/DETECTORS.md.";
+  const tb = document.querySelector("#by-detector tbody");
+  ["D1","D2","D3","D4","D5","D6"].forEach(d => {
+    const rate = doc.fp_rates_per_subnet_week[d];
+    tb.innerHTML += "<tr><td><strong>" + d + "</strong></td><td>" + DET_INFO[d] + "</td><td>" +
+      (byDet[d] || 0) + "</td><td>" + (rate == null ? "—" : rate) + "</td></tr>";
+  });
+  const tl = document.querySelector("#latest tbody");
+  incs.slice(0, 15).forEach(i => {
+    tl.innerHTML += "<tr><td>" + esc(i.id) + "</td><td>" + sevBadge(i.severity) + "</td><td>" + i.detector +
+      "<br><span class='muted'>" + esc(i.sub_signal) + "</span></td><td>SN" + i.subnet + " (" + esc(i.subnet_name || "") +
+      ")</td><td>" + esc(i.title) + "</td><td>" + esc(i.deviation) + "</td><td>" + esc(i.sampled_at) + "</td></tr>";
+  });
+  return fetch("data/seed/index.json").then(r => r.json());
+}).then(idx => {
+  const ts = document.querySelector("#subnets tbody");
+  idx.subnets.slice().sort((a, b) => b.incidents - a.incidents).forEach(s => {
+    ts.innerHTML += "<tr><td><a href='subnet.html?netuid=" + s.netuid + "'>SN" + s.netuid + "</a></td><td>" +
+      esc(s.name || "") + "</td><td>" + s.tempos + "</td><td>" + s.incidents + "</td></tr>";
+  });
+}).catch(err => {
+  document.getElementById("loading").textContent = "Failed to load data/incidents.json — serve this directory with a static server (e.g. python3 -m http.server) and reload. Error: " + err;
+});
+</script>
+</body>
+</html>

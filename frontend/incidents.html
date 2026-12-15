@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incidents — YumaWatch</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>YumaWatch <small>— incidents &amp; suspected-copying watchlist</small></h1>
+  <p>Every incident carries what deviated, by how much, why it matters, the evidence,
+  and the detector's observed alert rate. Level-based signals are merged into one
+  incident per episode (the episode length is in the evidence), so a persistent
+  state does not spam one row per tempo.</p>
+</header>
+<nav>
+  <a href="index.html">Overview</a>
+  <a class="active" href="incidents.html">Incidents</a>
+  <a href="subnet.html">Subnet view</a>
+  <a href="backtest.html">Backtest</a>
+</nav>
+
+<div id="loading">Loading detector output…</div>
+<div id="content" style="display:none">
+  <div class="filters">
+    <label>Detector <select id="f-det"><option value="">all</option><option>D1</option><option>D2</option><option>D3</option><option>D4</option><option>D5</option><option>D6</option></select></label>
+    <label>Severity <select id="f-sev"><option value="">all</option><option>critical</option><option>warning</option><option>info</option></select></label>
+    <label>Subnet <select id="f-sub"><option value="">all</option></select></label>
+    <label>Search <input id="f-q" type="text" placeholder="title, signal, coldkey…"></label>
+    <span class="muted" id="count"></span>
+  </div>
+  <table id="incidents">
+    <thead><tr><th>ID</th><th>Severity</th><th>Detector / signal</th><th>Subnet</th><th>Title</th><th>Deviation</th><th>Why it matters</th><th>Observed rate</th><th>Sampled at (UTC)</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>D4 suspected weight-copying watchlist</h2>
+  <div class="note"><strong>Not alerts.</strong> <span id="wl-note"></span>
+  Exact-duplicate rich weight vectors are common in this data (~23% of rich-validator pairs
+  on this 1.00-week window, 7,582 of 32,975 per-snapshot pairs),
+  because Yuma consensus makes honest validators' weights converge — so a duplicate alone
+  cannot prove copying. Only pairs with <em>mutual bond edges</em> (each bonds the other's uid)
+  become D4 incidents; the pairs below are listed for human review, with the base rate on each entry.
+  All wording stays “suspected”.</div>
+  <table id="watchlist">
+    <thead><tr><th>ID</th><th>Detector / signal</th><th>Subnet</th><th>Title</th><th>Deviation</th><th>Evidence</th><th>Sampled at (UTC)</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<footer>
+  YumaWatch — Track 2 (Developer Tools &amp; Infrastructure), 2026 Bittensor Global Hackathon.
+  Alert rates are <em>observed</em> rates on the sampled window, not calibrated false-positive
+  probabilities — calibration against labeled cases runs in the Dec 25 backtest phase.
+</footer>
+
+<script>
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function sevBadge(s){ return '<span class="sev sev-' + s + '">' + esc(s) + '</span>'; }
+let DOC = null;
+function render(){
+  const det = document.getElementById("f-det").value;
+  const sev = document.getElementById("f-sev").value;
+  const sub = document.getElementById("f-sub").value;
+  const q = document.getElementById("f-q").value.toLowerCase();
+  const rows = DOC.incidents.filter(i =>
+    (!det || i.detector === det) &&
+    (!sev || i.severity === sev) &&
+    (!sub || String(i.subnet) === sub) &&
+    (!q || (i.title + " " + i.sub_signal + " " + i.deviation + " " + JSON.stringify(i.evidence)).toLowerCase().includes(q)));
+  document.getElementById("count").textContent = rows.length + " of " + DOC.incidents.length + " incidents";
+  document.querySelector("#incidents tbody").innerHTML = rows.map(i =>
+    "<tr><td>" + esc(i.id) + "</td><td>" + sevBadge(i.severity) + "</td><td>" + i.detector +
+    "<br><span class='muted'>" + esc(i.sub_signal) + "</span></td><td>SN" + i.subnet + " (" + esc(i.subnet_name || "") +
+    ")</td><td>" + esc(i.title) + "</td><td>" + esc(i.deviation) + "</td><td>" + esc(i.reason) +
+    "</td><td>" + (i.fp_rate == null ? "—" : i.fp_rate.toFixed(2) + " / subnet-week") +
+    "<br><span class='muted'>" + esc(i.fp_basis || "") + "</span></td><td>" + esc(i.sampled_at) + "</td></tr>").join("");
+}
+fetch("data/incidents.json").then(r => r.json()).then(doc => {
+  DOC = doc;
+  document.getElementById("loading").style.display = "none";
+  document.getElementById("content").style.display = "block";
+  const subs = [...new Set(doc.incidents.map(i => i.subnet))].sort((a, b) => a - b);
+  const sel = document.getElementById("f-sub");
+  subs.forEach(s => { const o = document.createElement("option"); o.value = s; o.textContent = "SN" + s; sel.appendChild(o); });
+  ["f-det", "f-sev", "f-sub"].forEach(id => document.getElementById(id).addEventListener("change", render));
+  document.getElementById("f-q").addEventListener("input", render);
+  render();
+  const wl = doc.watchlist || [];
+  document.getElementById("wl-note").textContent = wl.length + " sustained duplicate pairs in this window. ";
+  document.querySelector("#watchlist tbody").innerHTML = wl.map(i =>
+    "<tr><td>" + esc(i.id) + "</td><td>" + i.detector + "<br><span class='muted'>" + esc(i.sub_signal) +
+    "</span></td><td>SN" + i.subnet + " (" + esc(i.subnet_name || "") + ")</td><td>" + esc(i.title) +
+    "</td><td>" + esc(i.deviation) + "</td><td>" + esc(JSON.stringify(i.evidence)) +
+    "</td><td>" + esc(i.sampled_at) + "</td></tr>").join("") || "<tr><td colspan='7'>No watchlist entries in this window.</td></tr>";
+}).catch(err => {
+  document.getElementById("loading").textContent = "Failed to load data/incidents.json — serve this directory with a static server (e.g. python3 -m http.server) and reload. Error: " + err;
+});
+</script>
+</body>
+</html>

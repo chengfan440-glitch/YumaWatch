@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subnet view — YumaWatch</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>YumaWatch <small>— subnet view</small></h1>
+  <p>Per-tempo metric series and the latest validator→miner weight map for one subnet,
+  plus that subnet's incidents. Pick a subnet:</p>
+</header>
+<nav>
+  <a href="index.html">Overview</a>
+  <a href="incidents.html">Incidents</a>
+  <a class="active" href="subnet.html">Subnet view</a>
+  <a href="backtest.html">Backtest</a>
+</nav>
+
+<div class="filters">
+  <label>Subnet <select id="subnet-select"></select></label>
+  <span class="muted" id="meta"></span>
+</div>
+<div id="loading">Loading subnet data…</div>
+<div id="content" style="display:none">
+  <div id="charts"></div>
+
+  <h2>Latest validator → miner weights</h2>
+  <p class="legend">Rows are validators (uid), columns are miners (uid), cell shade is the weight.
+  Only the top 20 validators by total weight and their top 20 miners are shown — the full
+  matrix is sparse (most validators set only a handful of nonzero weights).</p>
+  <div id="heatmap"></div>
+
+  <h2>Incidents on this subnet</h2>
+  <table id="subnet-incidents">
+    <thead><tr><th>ID</th><th>Severity</th><th>Detector / signal</th><th>Title</th><th>Deviation</th><th>Sampled at (UTC)</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<footer>
+  YumaWatch — Track 2 (Developer Tools &amp; Infrastructure), 2026 Bittensor Global Hackathon.
+</footer>
+
+<script>
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function sevBadge(s){ return '<span class="sev sev-' + s + '">' + esc(s) + '</span>'; }
+function lineChart(title, series, key, fmt){
+  const vals = series.map(f => f[key]).filter(v => v != null);
+  if (vals.length < 2) return "";
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi === lo) { hi = lo + 1; }
+  const W = 720, H = 160, P = 28;
+  const x = i => P + i * (W - 2 * P) / (series.length - 1);
+  const y = v => H - P - (v - lo) / (hi - lo) * (H - 2 * P);
+  let pts = "";
+  series.forEach((f, i) => { if (f[key] != null) pts += x(i).toFixed(1) + "," + y(f[key]).toFixed(1) + " "; });
+  return '<div class="chart"><h3>' + esc(title) + '</h3>' +
+    '<svg width="100%" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(title) + ' chart">' +
+    '<polyline points="' + pts + '" fill="none" stroke="#1a56db" stroke-width="2"/>' +
+    '<text x="' + P + '" y="14" font-size="12" fill="#555">max ' + fmt(hi) + '</text>' +
+    '<text x="' + P + '" y="' + (H - 8) + '" font-size="12" fill="#555">min ' + fmt(lo) + ' — ' + series.length + ' tempos</text>' +
+    '</svg></div>';
+}
+const params = new URLSearchParams(location.search);
+let NETUID = parseInt(params.get("netuid") || "8", 10);
+
+fetch("data/seed/index.json").then(r => r.json()).then(idx => {
+  const sel = document.getElementById("subnet-select");
+  idx.subnets.forEach(s => {
+    const o = document.createElement("option");
+    o.value = s.netuid; o.textContent = "SN" + s.netuid + " (" + (s.name || "?") + ") — " + s.tempos + " tempos";
+    if (s.netuid === NETUID) o.selected = true;
+    sel.appendChild(o);
+  });
+  if (!idx.subnets.some(s => s.netuid === NETUID)) NETUID = idx.subnets[0].netuid;
+  sel.value = NETUID;
+  sel.addEventListener("change", () => { location.search = "?netuid=" + sel.value; });
+  return Promise.all([
+    fetch("data/seed/" + NETUID + ".json").then(r => r.json()),
+    fetch("data/incidents.json").then(r => r.json())
+  ]);
+}).then(([seed, doc]) => {
+  document.getElementById("loading").style.display = "none";
+  document.getElementById("content").style.display = "block";
+  document.getElementById("meta").textContent =
+    "SN" + seed.netuid + " (" + (seed.name || "?") + ") — " + seed.tempos.length +
+    " tempos, blocks " + seed.tempos[0].block + "–" + seed.tempos[seed.tempos.length - 1].block;
+  const T = seed.tempos;
+  document.getElementById("charts").innerHTML =
+    lineChart("Miner share of emission (D2 watches collapses)", T, "miner_share", v => (v * 100).toFixed(1) + "%") +
+    lineChart("Mean validator consensus (D3 watches drops; trust/rank are 0.0 in this SDK view, so consensus is the signal)", T, "mean_consensus", v => v.toFixed(3)) +
+    lineChart("Owner share of emission (D1 watches jumps — Axonry hit the 33% cap)", T, "owner_share", v => (v * 100).toFixed(1) + "%") +
+    lineChart("Price proxy — aggregate tao/alpha stake ratio (D5 deregistration risk; 0 = no alpha stake data)", T, "price_proxy", v => v.toFixed(2));
+  // weights heatmap
+  const vals = seed.latest_weights_validators, miners = seed.latest_weights_miners, W = seed.latest_weights;
+  let maxw = 0;
+  vals.forEach(u => miners.forEach(m => { const v = (W[String(u)] || {})[String(m)] || 0; if (v > maxw) maxw = v; }));
+  let html = '<table class="heat"><thead><tr><th>validator \\ miner</th>';
+  miners.forEach(m => { html += "<th>" + m + "</th>"; });
+  html += "</tr></thead><tbody>";
+  vals.forEach(u => {
+    html += "<tr><th>" + u + "</th>";
+    miners.forEach(m => {
+      const v = (W[String(u)] || {})[String(m)] || 0;
+      const a = maxw ? v / maxw : 0;
+      const bg = a > 0 ? "background:rgba(26,86,219," + (0.08 + 0.85 * a).toFixed(2) + ");color:" + (a > 0.5 ? "#fff" : "#1a1a2e") : "";
+      html += '<td style="' + bg + '">' + (v ? v.toFixed(2) : "·") + "</td>";
+    });
+    html += "</tr>";
+  });
+  html += "</tbody></table>";
+  document.getElementById("heatmap").innerHTML = html;
+  const mine = (doc.incidents || []).filter(i => i.subnet === NETUID);
+  document.querySelector("#subnet-incidents tbody").innerHTML = mine.map(i =>
+    "<tr><td>" + esc(i.id) + "</td><td>" + sevBadge(i.severity) + "</td><td>" + i.detector +
+    "<br><span class='muted'>" + esc(i.sub_signal) + "</span></td><td>" + esc(i.title) + "</td><td>" +
+    esc(i.deviation) + "</td><td>" + esc(i.sampled_at) + "</td></tr>").join("") ||
+    "<tr><td colspan='6'>No incidents on this subnet in the sampled window.</td></tr>";
+}).catch(err => {
+  document.getElementById("loading").textContent = "Failed to load subnet data — serve this directory with a static server (e.g. python3 -m http.server) and reload. Error: " + err;
+});
+</script>
+</body>
+</html>
