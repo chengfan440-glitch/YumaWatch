@@ -1,0 +1,238 @@
+{
+ "status": "scaffold \u2014 case detection pending Phase 3 (archive data)",
+ "note": "All five case events predate the sampled window (sampling started 2026-12-07; newest case 2026-12-02). Detection/lead-time scoring needs archive data for the case windows and runs in Phase 3 (Dec 25-Jan 2). Thresholds must be tuned ONLY on the tuning split (B, C, E) and scored on the holdout split (A, D).",
+ "cases": [
+  {
+   "id": "A-20240702-theft",
+   "title": "$8M wallet drain (PyPI malicious package)",
+   "date": "2024-07-02",
+   "detector": "D6",
+   "expected_signal": "large transfer/stake flow within minutes of 19:06 UTC",
+   "source": "theblock.co / coindesk.com / halborn.com",
+   "split": "holdout",
+   "detected": null,
+   "lead_time_tempos": null,
+   "lead_time_minutes": null
+  },
+  {
+   "id": "B-20260622-halt",
+   "title": "57 subnets' emissions halted overnight (OTF cleanup)",
+   "date": "2026-06-22",
+   "detector": "D1",
+   "expected_signal": "emission to zero + no active miner allocation",
+   "source": "ourcryptotalk.com / hackernoon.com / ainvest.com",
+   "split": "tuning",
+   "detected": null,
+   "lead_time_tempos": null,
+   "lead_time_minutes": null
+  },
+  {
+   "id": "C-20261202-roa-burn",
+   "title": "Roa SN57 100% miner burn (3,518 alpha in 27.6h)",
+   "date": "2026-12-02",
+   "detector": "D2",
+   "expected_signal": "miner burn 0 -> 100%, miners earn ~nothing",
+   "source": "tao-observer.com/roa-burn",
+   "split": "tuning",
+   "detected": null,
+   "lead_time_tempos": null,
+   "lead_time_minutes": null
+  },
+  {
+   "id": "D-20261202-axonry-cap",
+   "title": "Axonry hits 33% owner cap, per-UID emission vector -9.46%",
+   "date": "2026-12-02",
+   "detector": "D1",
+   "expected_signal": "owner share jump, per-UID emission -9.46%",
+   "source": "tao-observer.com/library (2026-12-06 entry)",
+   "split": "holdout",
+   "detected": null,
+   "lead_time_tempos": null,
+   "lead_time_minutes": null
+  },
+  {
+   "id": "E-20261130-multiburn",
+   "title": "Multi-subnet miner-burn jumps (SN102 25%->100%, SN71, SN81, SN70, SN2, SN49)",
+   "date": "2026-11-30 to 2026-12-05",
+   "detector": "D2",
+   "expected_signal": "burn jumps 25-100% across several subnets",
+   "source": "taosis.com news series",
+   "split": "tuning",
+   "detected": null,
+   "lead_time_tempos": null,
+   "lead_time_minutes": null
+  }
+ ],
+ "holdout_split": {
+  "tuning": [
+   "B-20260622-halt",
+   "C-20261202-roa-burn",
+   "E-20261130-multiburn"
+  ],
+  "holdout": [
+   "A-20240702-theft",
+   "D-20261202-axonry-cap"
+  ]
+ },
+ "fp_table_observed": {
+  "D6": {
+   "incidents": 185,
+   "subnets": [
+    2,
+    4,
+    8,
+    12,
+    14,
+    16,
+    17,
+    34,
+    35,
+    40,
+    41,
+    44,
+    46,
+    50,
+    51,
+    55,
+    58
+   ]
+  },
+  "D5": {
+   "incidents": 4,
+   "subnets": [
+    16,
+    26,
+    47,
+    57
+   ]
+  },
+  "D2": {
+   "incidents": 82,
+   "subnets": [
+    2,
+    8,
+    14,
+    16,
+    17,
+    26,
+    34,
+    35,
+    40,
+    43,
+    46,
+    47,
+    50,
+    52,
+    55,
+    57
+   ]
+  },
+  "D4": {
+   "incidents": 76,
+   "subnets": [
+    50
+   ]
+  },
+  "D1": {
+   "incidents": 190,
+   "subnets": [
+    1,
+    2,
+    14,
+    34,
+    35,
+    37,
+    41,
+    43,
+    44,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    58
+   ]
+  },
+  "D3": {
+   "incidents": 87,
+   "subnets": [
+    4,
+    8,
+    12,
+    14,
+    16,
+    17,
+    34,
+    37,
+    38,
+    40,
+    41,
+    44,
+    46,
+    47,
+    48,
+    49,
+    50,
+    55,
+    74
+   ]
+  }
+ },
+ "fp_rates_per_subnet_week": {
+  "D6": 5.289,
+  "D5": 0.114,
+  "D2": 2.344,
+  "D4": 2.173,
+  "D1": 5.432,
+  "D3": 2.487
+ },
+ "window_weeks": 0.999,
+ "state_checks": [
+  {
+   "case_id": "C-20261202-roa-burn",
+   "check": "SN57 still in >=90% miner burn in the sampled window",
+   "result": "confirmed in-window",
+   "detail": "min_burn 0.990, miner share 0.597 across 115 tempos"
+  },
+  {
+   "case_id": "C-20261202-roa-burn",
+   "check": "SN52 still in >=90% miner burn in the sampled window",
+   "result": "confirmed in-window",
+   "detail": "min_burn 1.000, miner share 0.000 across 116 tempos"
+  },
+  {
+   "case_id": "C-20261202-roa-burn",
+   "check": "SN26 still in >=90% miner burn in the sampled window",
+   "result": "confirmed in-window",
+   "detail": "min_burn 1.000, miner share 0.000 across 141 tempos"
+  },
+  {
+   "case_id": "C-20261202-roa-burn",
+   "check": "SN16 still in >=90% miner burn in the sampled window",
+   "result": "confirmed in-window",
+   "detail": "min_burn 1.000, miner share 0.500 across 141 tempos"
+  },
+  {
+   "case_id": "C-20261202-roa-burn",
+   "check": "SN40 still in >=90% miner burn in the sampled window",
+   "result": "confirmed in-window",
+   "detail": "min_burn 0.990, miner share 0.000 across 122 tempos"
+  }
+ ],
+ "engine_meta": {
+  "generated_at": "2026-12-14T16:16:50.255870+00:00",
+  "db_rows": 3065,
+  "subnets": 40,
+  "subnets_with_baseline": 35,
+  "window_weeks": 0.999,
+  "fp_rates_per_subnet_week": {
+   "D6": 5.289,
+   "D5": 0.114,
+   "D2": 2.344,
+   "D4": 2.173,
+   "D1": 5.432,
+   "D3": 2.487
+  }
+ }
+}
