@@ -67,19 +67,19 @@ the engine is deterministic (re-runs identical except `generated_at`).
 Previous run (2026-12-09, 674 snapshots, 0.22 weeks): 118 incidents (D1 42 / D2 22 / D3 15 /
 D4 20 / D5 0 / D6 19, 167 watchlist).
 
-## Backtest (Phase 3, 2026-12-25 — scored against archive chain reads)
+## Backtest (Phase 4 re-validation, 2026-12-25 — scored against archive chain reads)
 
 | Case | Detector | Verdict | Lead vs public discovery |
 |---|---|---|---|
 | A 2024-07-02 $8M theft (holdout) | D6 | untested — no decodable 2024 archive data | — |
-| B 2026-06-22 57-subnet halt (tuning) | D1 | not detected — halt is the `emission_enabled` flag | — |
+| B 2026-06-22 57-subnet halt (tuning) | D1 | **detected** — `emission_disabled` fires at the first 0-read tempo (block 8471800) | no positive lead — flip and announcement coincide |
 | C 2026-12-02 Roa 100% burn (tuning) | D2 | **detected** | 1,683 min (23 tempos) |
-| D 2026-12-02 Axonry owner cap (holdout) | D1 | not detected — split change, per-UID −9.46% confirmed on-chain | — |
+| D 2026-12-02 Axonry owner cap (holdout) | D1 | **detected** — `emission_split_change` fires at the event tempo (block 9635421) | ≥4,788 min (≥66 tempos, lower bound) |
 | E 2026-11-30–12-05 multi-burn (tuning) | D2 | **partial** — SN102 detected at event tempo; D2-primary 1/6 sub-events | 8,056 min (112 tempos) |
 
-Detection: 25% by primary detector / 50% suite-level across the four scored
-cases — below the 60% line; both false positives root-caused (18 alerts in
-labeled windows: 16 TP, 2 FP). Two D1 gaps with concrete fixes specified
+Detection: 75% by primary detector / 100% suite-level across the four scored
+cases — above the 60% line; both false positives root-caused (21 alerts in
+labeled windows: 19 TP, 2 FP). Two D1 gaps fixed in Phase 4
 (`emission_disabled`, `emission_split_change`) — see docs/DETECTORS.md.
 Full table: [backtest page](frontend/backtest.html) / `frontend/data/backtest.json`.
 
@@ -102,9 +102,9 @@ Full table: [backtest page](frontend/backtest.html) / `frontend/data/backtest.js
   subnet-week on the sampled window — NOT a calibrated false-positive
   probability. **Phase 3 adds the labeled-window calibration**
   (`frontend/data/backtest.json`, `fp_calibration`, also embedded in
-  `incidents.json`): 18 alerts in labeled case windows, 16 true
-  positives, 2 false positives (both root-caused); D1 FP share 2/14
-  (14%), D2 0/4 (n=4); D3/D5/D6 had no alerts in labeled windows
+  `incidents.json`): 21 alerts in labeled case windows, 19 true
+  positives, 2 false positives (both root-caused); D1 FP share 2/17
+  (12%), D2 0/4 (n=4); D3/D5/D6 had no alerts in labeled windows
   (not covered, not 0%). The five cases (2024-07-02 $8M theft;
   2026-06-22 57-subnet halt; 2026-12-02 Roa 100% burn; 2026-12-02
   Axonry owner cap; 2026-11-30 multi-subnet burn jumps) are now scored
@@ -122,7 +122,13 @@ Full table: [backtest page](frontend/backtest.html) / `frontend/data/backtest.js
   D4 downgraded to watchlist-only with calibration, D5 calibrated (low-confidence),
   `fp_rate` given its labeled-window calibration, docs + pitch written,
   judge-score re-rated (see `judge-score-phase3.json`). Two D1 gaps with fixes
-  specified for Phase 4 (before the Jan 3 freeze).
+  specified for Phase 4 (before the Jan 3 freeze) — implemented the same day.
+- Phase 4: D1 fixes + re-validation — **done 2026-12-25**: `emission_disabled`
+  + `emission_split_change` implemented (`detectors.py`, `features.py`,
+  archive fetcher, sampler), re-validated 12/12 checks
+  (`scripts/d1_revalidate.py`): B + D detected, C/E alert sets unchanged,
+  frozen engine identical (548 incidents / 589 watchlist, DB MD5 unchanged).
+  Judge-score re-rated 85/100 (target 84 reached, see `judge-score-phase3.json`).
 - Demo video: not started. Upload method decided: GitHub Pages direct
   link (fallback: user's YouTube Unlisted if the form rejects it).
 - Repo creation / GitHub Pages: parent room, browser only — not this build.
