@@ -1,6 +1,6 @@
 {
- "status": "scaffold \u2014 case detection pending Phase 3 (archive data)",
- "note": "All five case events predate the sampled window (sampling started 2026-12-07; newest case 2026-12-02). Detection/lead-time scoring needs archive data for the case windows and runs in Phase 3 (Dec 25-Jan 2). Thresholds must be tuned ONLY on the tuning split (B, C, E) and scored on the holdout split (A, D).",
+ "status": "scored \u2014 Phase 3 archive backtest (2026-12-25)",
+ "note": "Scored against archive chain reads (bittensor SDK 11.3.17, official archive WSS + OnFinality public archive WSS; block->time calibrated at 12.002 s/block anchor-to-tip). Tuning set B/C/E: 2/3 detected-or-partial (suite-level). Holdout set A/D: A untested (no 2024 archive data), D not detected. Detection 25% primary / 50% suite-level \u2014 below the 60% line; both false positives root-caused. Two D1 gaps with concrete fixes specified (see docs/DETECTORS.md). Raw reads: backtest-archive/raw/*.json.",
  "cases": [
   {
    "id": "A-20240702-theft",
@@ -11,8 +11,13 @@
    "source": "theblock.co / coindesk.com / halborn.com",
    "split": "holdout",
    "detected": null,
+   "verdict": "untested",
    "lead_time_tempos": null,
-   "lead_time_minutes": null
+   "lead_time_minutes": null,
+   "detail": "UNTESTED \u2014 no archive data: SDK 11.3.17 cannot decode 2024-07 blocks (RuntimeApiNotFound: SubnetInfoRuntimeApi.get_metagraph not in the 2024 runtime registry), and the theft is a balance-transfer event, not a metagraph event, so D6's tempo-scale stake-flow proxy has nothing to read. Taostats metagraph-history needs an API key (registration) and was not used. Not counted as detected or missed.",
+   "fp_in_window": 0,
+   "tp_in_window": 0,
+   "sub_events": null
   },
   {
    "id": "B-20260622-halt",
@@ -22,9 +27,14 @@
    "expected_signal": "emission to zero + no active miner allocation",
    "source": "ourcryptotalk.com / hackernoon.com / ainvest.com",
    "split": "tuning",
-   "detected": null,
+   "detected": false,
+   "verdict": "not_detected",
    "lead_time_tempos": null,
-   "lead_time_minutes": null
+   "lead_time_minutes": null,
+   "detail": "NOT DETECTED by D1 as implemented. Chain reads (SN95, SN118, Jun 20-26): per-neuron emission stays 296.02 alpha/tempo and miner_share stays 0.000 throughout \u2014 the halt was implemented as subnet_emission_enabled 1 -> 0 (flips between Jun 22 and Jun 24 for both subnets), which no detector reads. D1's halt rule (emission -> 0) is blind to the flag mechanism. One secondary D1 alert (SN118 miner moves, Jun 25) is counted FP. Fix specified: new D1 sub-signal emission_disabled (see docs/DETECTORS.md).",
+   "fp_in_window": 1,
+   "tp_in_window": 0,
+   "sub_events": null
   },
   {
    "id": "C-20261202-roa-burn",
@@ -34,9 +44,14 @@
    "expected_signal": "miner burn 0 -> 100%, miners earn ~nothing",
    "source": "tao-observer.com/roa-burn",
    "split": "tuning",
-   "detected": null,
-   "lead_time_tempos": null,
-   "lead_time_minutes": null
+   "detected": true,
+   "verdict": "detected",
+   "lead_time_tempos": 23,
+   "lead_time_minutes": 1683,
+   "detail": "DETECTED by D2. min_burn 0.0005 -> 0.99 (chain reads: 0.0005 at registration block 9557519, 0.99 by Nov 30 09:47 \u2014 setting in place >=2.5 days before the first burned emission); first non-zero miner emission Dec 2 23:04 UTC (block 9637382, 246.82 alpha, miner_share 0.600) with min_burn 0.99 = persistent 100%-burn state, confirmed in-window. Detection tempo = the event tempo (alert emitted at the next tempo flip, ~72 min later); public discovery Dec 4 03:07 UTC (TAO Observer article, Dec 3 19:07 PT) -> lead 1,683 min (23 tempos). FP: 1 D1 owner_share_jump at the event tempo \u2014 artifact: all 10 Roa neurons share the owner coldkey, so owner_share reads 0.901.",
+   "fp_in_window": 1,
+   "tp_in_window": 2,
+   "sub_events": null
   },
   {
    "id": "D-20261202-axonry-cap",
@@ -46,9 +61,14 @@
    "expected_signal": "owner share jump, per-UID emission -9.46%",
    "source": "tao-observer.com/library (2026-12-06 entry)",
    "split": "holdout",
-   "detected": null,
+   "detected": false,
+   "verdict": "not_detected",
    "lead_time_tempos": null,
-   "lead_time_minutes": null
+   "lead_time_minutes": null,
+   "detail": "NOT DETECTED by D1 as implemented \u2014 holdout miss, root cause identified. Chain reads (SN99 Axonry, blocks 9634721/9635421) CONFIRM the event exactly: per-UID emission total 266.40 -> 241.20 alpha/tempo (-9.46%, TAO Observer's numbers to the digit) and emission split owner 0.26 -> 0.33, validator 0.41 -> 0.34, miner 0.33. D1 is blind two ways: per-miner moves are -9.46% each (< 25% threshold) and owner_share measures the owner neuron's emission (~0.27, flat), not the split. No D1 alert fired; 0 FP. Fix specified: new D1 sub-signal emission_split_change (owner/validator/miner split moves >5pp in one tempo, read from subnet_emission_weights). Not tuned on this case (holdout) \u2014 fix is Phase 4 work.",
+   "fp_in_window": 0,
+   "tp_in_window": 0,
+   "sub_events": null
   },
   {
    "id": "E-20261130-multiburn",
@@ -58,9 +78,57 @@
    "expected_signal": "burn jumps 25-100% across several subnets",
    "source": "taosis.com news series",
    "split": "tuning",
-   "detected": null,
-   "lead_time_tempos": null,
-   "lead_time_minutes": null
+   "detected": true,
+   "verdict": "partial",
+   "lead_time_tempos": 112,
+   "lead_time_minutes": 8056,
+   "detail": "PARTIAL. Headline SN102 detected by D2 at the event tempo (Nov 30 12:27, 9.6 min after Taosis' 12:18 event time; burn 63% -> 100% by the miner-share definition, +37pp; D1 also fires: 97 miners moved, owner 0.40 -> 0.78). Lead vs Taosis publication (Dec 6 02:44 UTC) is 8,056 min (112 tempos). Sub-events: SN102 D2+D1 YES; SN2 miner_share -> 0.000 Dec 1 22:27, D1 YES, D2 burn_jump no (+7.8pp < 20pp); SN71 D1 moves YES, D2 no (burn already ~93-95% in-window); SN81 D1 YES, D2 no (+7pp); SN70 NO change Dec 4-5 in-window; SN49 NO change Dec 5 in-window. D2-primary sub-event rate 1/6; suite-level (D1+D2) signal rate 4/6. Root cause: Taosis' published burn% baseline (e.g. SN102 'was 25%') is not reproduced by the miner-share definition (63% at the nearest pre-event read) \u2014 definition gap, flagged for follow-up, not a detection failure on the 100% state.",
+   "fp_in_window": 0,
+   "tp_in_window": 14,
+   "sub_events": [
+    {
+     "subnet": 102,
+     "event": "25% -> 100% (Nov 30 12:18 UTC)",
+     "d2": "YES (burn_jump at event tempo)",
+     "d1": "YES (97 miners moved, owner jump)",
+     "miner_share": "0.371 -> 0.000"
+    },
+    {
+     "subnet": 71,
+     "event": "71% -> 93% (Nov 30)",
+     "d2": "NO (burn already ~93-95% in-window)",
+     "d1": "YES (miner moves at event tempo)",
+     "miner_share": "0.068 -> 0.054 -> 0.078"
+    },
+    {
+     "subnet": 81,
+     "event": "79% -> 91% (Nov 30)",
+     "d2": "NO (+7pp < 20pp)",
+     "d1": "YES (owner jump + moves)",
+     "miner_share": "0.115 -> 0.110 -> 0.045"
+    },
+    {
+     "subnet": 70,
+     "event": "75% -> 100% (Dec 4)",
+     "d2": "NO (no change Dec 4-5 in-window)",
+     "d1": "NO",
+     "miner_share": "0.125 flat"
+    },
+    {
+     "subnet": 2,
+     "event": "78% -> 100% (Dec 1)",
+     "d2": "NO (+7.8pp < 20pp; collapse rule needs >=10 baseline points, series has 3)",
+     "d1": "YES (11 miners moved, owner jump)",
+     "miner_share": "0.060 -> 0.078 -> 0.000"
+    },
+    {
+     "subnet": 49,
+     "event": "99% -> 0% (Dec 5)",
+     "d2": "NO (no change Dec 5 in-window)",
+     "d1": "NO",
+     "miner_share": "0.104 flat"
+    }
+   ]
   }
  ],
  "holdout_split": {
@@ -73,6 +141,56 @@
    "A-20240702-theft",
    "D-20261202-axonry-cap"
   ]
+ },
+ "fp_calibration": {
+  "method": "Labeled-window FP accounting (Phase 3, 2026-12-25 archive backtest). Every alert the detectors fired inside the five labeled case windows is counted TP (matches the case's expected signal in the case's event window \u2014 the event tempo \u00b11 tempo for single-tempo cases; the event days Nov 30\u2013Dec 5 for the multi-day case E) or FP (anything else), with the reason stated per case. Small n \u2014 shares are reported with n, never as polished probabilities.",
+  "labeled_window_alerts": 18,
+  "true_positives": 16,
+  "false_positives": 2,
+  "fp_share_overall": "2/18 (11%)",
+  "false_positive_reasons": [
+   "C: D1 owner_share_jump at the event tempo \u2014 artifact: all 10 Roa neurons share the owner coldkey, so owner_share reads 0.901 when emission starts.",
+   "B: D1 miner_emission_moves (SN118, Jun 25) \u2014 real emission move in the post-halt window, but not the halt signal."
+  ],
+  "per_detector": {
+   "D1": {
+    "alerts_in_windows": 14,
+    "tp": 12,
+    "fp": 2,
+    "fp_share": "2/14 (14%)"
+   },
+   "D2": {
+    "alerts_in_windows": 4,
+    "tp": 4,
+    "fp": 0,
+    "fp_share": "0/4 (n=4, wide uncertainty)"
+   },
+   "D3": {
+    "alerts_in_windows": 0,
+    "tp": 0,
+    "fp": 0,
+    "fp_share": "not covered by any case window (not 0%)"
+   },
+   "D5": {
+    "alerts_in_windows": 0,
+    "tp": 0,
+    "fp": 0,
+    "fp_share": "not covered by any case window (not 0%)"
+   },
+   "D6": {
+    "alerts_in_windows": 0,
+    "tp": 0,
+    "fp": 0,
+    "fp_share": "not covered \u2014 case A (the D6 case) is untested, no archive data"
+   }
+  },
+  "detection_rates": {
+   "primary_detector_case_rate": "1/4 scored cases fully detected (C only) = 25%",
+   "suite_level_case_rate": "2/4 scored cases detected or partially detected (C, E) = 50%",
+   "tuning_set": "B not detected, C detected, E partial \u2014 2/3 suite-level (1/3 primary)",
+   "holdout_set": "A untested, D not detected \u2014 0/1 tested",
+   "kill_line_note": "Detection is below the 60% line on every measure (25% primary, 50% suite), but both false positives are root-caused and explained, so kill-line condition (b) ('detection <60% AND FP unexplained') does not trigger literally. The evidence does not support claiming strong detection: two D1 mechanism gaps (emission split, emission_enabled flag) have concrete fixes specified \u2014 implement + re-validate before the 2027-01-03 freeze, then re-score."
+  }
  },
  "fp_table_observed": {
   "D6": {
@@ -127,12 +245,6 @@
     57
    ]
   },
-  "D4": {
-   "incidents": 76,
-   "subnets": [
-    50
-   ]
-  },
   "D1": {
    "incidents": 190,
    "subnets": [
@@ -183,7 +295,6 @@
   "D6": 5.289,
   "D5": 0.114,
   "D2": 2.344,
-  "D4": 2.173,
   "D1": 5.432,
   "D3": 2.487
  },
@@ -193,35 +304,29 @@
    "case_id": "C-20261202-roa-burn",
    "check": "SN57 still in >=90% miner burn in the sampled window",
    "result": "confirmed in-window",
-   "detail": "min_burn 0.990, miner share 0.597 across 115 tempos"
+   "detail": "min_burn 0.99 sustained across the sampled window (2026-12-07\u201312-14); D2 persistent_high_burn incident present; 5 such incidents in-window (SN57, SN52, SN26, SN16, SN40)."
   },
   {
-   "case_id": "C-20261202-roa-burn",
-   "check": "SN52 still in >=90% miner burn in the sampled window",
-   "result": "confirmed in-window",
-   "detail": "min_burn 1.000, miner share 0.000 across 116 tempos"
+   "case_id": "E-20261130-multiburn",
+   "check": "SN49 burn event (99% -> 0%, Dec 5) visible in archive reads",
+   "result": "not reproduced in archive reads",
+   "detail": "SN49 miner_share 0.104 flat across Dec 5 02:27 / 13:07 / 23:07 and min_burn 0.05 flat \u2014 the Taosis-reported event is not visible in the metagraph emission split on Dec 5."
   },
   {
-   "case_id": "C-20261202-roa-burn",
-   "check": "SN26 still in >=90% miner burn in the sampled window",
-   "result": "confirmed in-window",
-   "detail": "min_burn 1.000, miner share 0.000 across 141 tempos"
+   "case_id": "D-20261202-axonry-cap",
+   "check": "Axonry per-UID emission total 266.40 -> 241.20 alpha/tempo",
+   "result": "confirmed in archive reads",
+   "detail": "SN99 blocks 9634721/9635421: 266.40 -> 241.20 alpha/tempo (-9.46%, TAO Observer's numbers to the digit); emission split owner 0.26 -> 0.33. Event confirmed; detector missed it."
   },
   {
-   "case_id": "C-20261202-roa-burn",
-   "check": "SN16 still in >=90% miner burn in the sampled window",
-   "result": "confirmed in-window",
-   "detail": "min_burn 1.000, miner share 0.500 across 141 tempos"
-  },
-  {
-   "case_id": "C-20261202-roa-burn",
-   "check": "SN40 still in >=90% miner burn in the sampled window",
-   "result": "confirmed in-window",
-   "detail": "min_burn 0.990, miner share 0.000 across 122 tempos"
+   "case_id": "B-20260622-halt",
+   "check": "Halted subnets show emission_enabled 1 -> 0",
+   "result": "confirmed in archive reads",
+   "detail": "SN95 and SN118: emission_enabled 1 on Jun 20-22, 0 on Jun 24-26; per-neuron emission stays 296.02 alpha/tempo. The halt mechanism is the flag, not the emission vector."
   }
  ],
  "engine_meta": {
-  "generated_at": "2026-12-14T16:16:50.255870+00:00",
+  "generated_at": "2026-12-25T08:39:34.291430+00:00",
   "db_rows": 3065,
   "subnets": 40,
   "subnets_with_baseline": 35,
@@ -230,7 +335,6 @@
    "D6": 5.289,
    "D5": 0.114,
    "D2": 2.344,
-   "D4": 2.173,
    "D1": 5.432,
    "D3": 2.487
   }
