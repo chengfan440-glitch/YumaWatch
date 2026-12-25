@@ -29,7 +29,7 @@ Six rule-based detectors over public metagraph state, once per subnet tempo
 
 | Detector | Watches | Evidence on real data |
 |---|---|---|
-| D1 Emission jump | halts, owner-share jumps, miner emission moves | Axonry −9.46% confirmed on-chain to the digit (backtest case D — detector gap found, fix specified) |
+| D1 Emission jump | halts, owner-share jumps, miner emission moves, emission flag + split changes | Axonry −9.46% confirmed on-chain to the digit; case D now detected by the new `emission_split_change` signal (lead ≥4,788 min), case B by `emission_disabled` |
 | D2 Miner burn | burn jumps, share collapse, persistent 100% burn | Roa SN57 detected at the event tempo, 1,683 min before publication |
 | D3 Consensus / trust | consensus drops, stale validators | 87 incidents in one week of real data |
 | D4 Suspected weight-copying | sustained exact-duplicate weight vectors | watchlist-only (589 pairs) — downgraded honestly: no threshold survives calibration |
@@ -37,8 +37,8 @@ Six rule-based detectors over public metagraph state, once per subnet tempo
 | D6 Large flows | material coldkey stake moves | caught a ~293k TAO whale move between two coldkeys in one tempo |
 
 Every alert carries the deviation, the reason, and the detector's measured
-alert rate — plus a labeled-window false-positive calibration (18 alerts in
-labeled case windows: 16 true positives, 2 false positives, both
+alert rate — plus a labeled-window false-positive calibration (21 alerts in
+labeled case windows: 19 true positives, 2 false positives, both
 root-caused). Numbers are in `frontend/data/backtest.json`; nothing is
 claimed without a chain read behind it.
 
@@ -63,15 +63,17 @@ being free.
 
 ## What is honest about it (and what is next)
 
-- Backtest detection is 25% by primary detector / 50% suite-level across
-  the four scored cases — below the 60% line. Two real D1 gaps were found
-  (emission-split changes, the emission-enabled flag) and are specified as
-  fixes before the Jan 3 freeze. Case A (the 2024 theft) is untested: no
-  2024 archive data is decodable with the available SDK.
+- Backtest detection is 75% by primary detector / 100% suite-level across
+  the four scored cases — above the 60% line. The two real D1 gaps found
+  in Phase 3 (emission-split changes, the emission-enabled flag) were
+  implemented and re-validated in Phase 4 (Dec 25): B detected,
+  D detected (lead ≥4,788 min). B's lead is honestly zero — the flag flip
+  and the public announcement coincide. Case A (the 2024 theft) is
+  untested: no 2024 archive data is decodable with the available SDK.
 - D4 does not pretend to prove copying; D5 does not pretend its proxy is a
   market price; D6 does not pretend to catch minute-scale moves.
-- Next: the two D1 sub-signals, a market-price D5 (Taostats pool data), and
-  a transfer feed so the 2024 theft case becomes testable.
+- Next: a market-price D5 (Taostats pool data), and a transfer feed so the
+  2024 theft case becomes testable.
 
 ## Links
 
