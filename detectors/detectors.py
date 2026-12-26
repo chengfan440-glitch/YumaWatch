@@ -26,6 +26,28 @@ see docs/DETECTORS.md for the numbers):
   (~16% of rich pairs), so D4 emits INCIDENTS only for pairs with
   MUTUAL bond edges; all other sustained pairs go on the watchlist
   (see detect_d4).
+- PHASE 4 (2026-12-25): two D1 mechanism gaps closed, both specified in
+  docs/DETECTORS.md during Phase 3 (not fitted to any holdout case):
+  `emission_disabled` fires on the subnet_emission_enabled flag 1 -> 0
+  (the June 2026 halt mechanism — per-neuron emission never moves for a
+  flag halt, so the old halt rule was blind to it); `emission_split_change`
+  fires when the owner/validator/miner split (subnet_emission_weights)
+  moves >5pp in one tempo (the Axonry cap mechanism — per-miner moves
+  were -9.46% each, under the 25% threshold, and owner_share measures the
+  owner neuron's emission, not the split). Both fields are None on frozen
+  snapshots, so neither fires on the frozen baseline (verified: engine
+  counts unchanged after the change).
+- PHASE 3 CALIBRATION (2026-12-25): the mutual-bond gate was REMOVED.
+  On the full 1.00-week window the exact-duplicate base rate is 23.0%
+  (7,582/32,975), 321 pairs sustain >=3 tempos in one week, only 18.7%
+  of them have mutual bonds, and flagged pairs do NOT systematically
+  earn higher dividends (median flagged-pair dividend / subnet median
+  = 0.00; 53/76 below the median) — the gate has no independent support
+  and no labeled copying case exists to validate any threshold against.
+  Per plan.md §6 / phase2-design.md §4, D4 is DOWNGRADED to a
+  watchlist-only detector ("suspected" list, never alerts): detect_d4
+  returns ([], watchlist) and the engine reports 0 D4 incidents. The
+  list itself is still published (human review, base rate disclosed).
 - D6 coldkey flows need materiality floors on the z-rule: |rel| > 0.25
   AND |delta| > 100 TAO, else any move on a flat coldkey history
   scores |z| >> 4 (measured z p50 6.8, max 6885). Without the floors
@@ -69,7 +91,11 @@ def _incident(detector, sub_signal, feat, severity, title, deviation, reason, ev
 def detect_d1(feats):
     """Emission jump. Sub-signals: halt (total -> 0 / -50%), owner-share
     jump (>5pp in one tempo, Axonry-style), established-miner emission
-    moves (>=3 miners with |d|>25% in one tempo)."""
+    moves (>=3 miners with |d|>25% in one tempo), emission_disabled
+    (subnet_emission_enabled 1 -> 0, the June 2026 halt mechanism),
+    emission_split_change (owner/validator/miner split moves >5pp in one
+    tempo, the Axonry cap mechanism). The last two skip when their field
+    is None (frozen snapshots predate the capture)."""
     out = []
     name = feats[0].get("name") if feats else None
     for i, f in enumerate(feats):
@@ -135,6 +161,63 @@ def detect_d1(feats):
                      {"uid": u, "prev_tao_per_tempo": round(p / RAO_PER_TAO, 4),
                       "now_tao_per_tempo": round(e / RAO_PER_TAO, 4)}
                      for u, p, e in sorted(moved, key=lambda x: -abs(x[2] - x[1]))[:5]]}))
+        # (d) emission_disabled: the subnet emission switch flipped 1 -> 0.
+        # Fires only on a True -> False transition (a first observation of
+        # False with no prior True is not a detected change). Per-neuron
+        # emission does not move for a flag halt, so no other D1 rule sees it.
+        # The SDK returns the flag as int 1/0 at pinned blocks (and bool at
+        # tip), so normalize both forms here; None means "no data".
+        def _flag(v):
+            if v is True or v == 1 or (isinstance(v, str) and v.lower() in ("true", "1")):
+                return True
+            if v is False or v == 0 or (isinstance(v, str) and v.lower() in ("false", "0")):
+                return False
+            return None
+
+        pe = _flag(prev.get("emission_enabled"))
+        ce = _flag(f.get("emission_enabled"))
+        if pe is True and ce is False:
+            out.append(_incident(
+                "D1", "emission_disabled", f, "critical",
+                "Emission disabled on SN%d (%s)" % (f["netuid"], name),
+                "subnet_emission_enabled 1 -> 0 in one tempo",
+                "The subnet's emission switch was turned off — the mechanism "
+                "behind the 2026-06-22 halt of 57 subnets. Per-neuron "
+                "emission and miner share do not move for a flag halt, so "
+                "the halt rule, owner-share jump and miner-moves rules are "
+                "all blind to it.",
+                {"emission_enabled_prev": True, "emission_enabled": False}))
+        # (e) emission_split_change: owner/validator/miner split moved >5pp.
+        # The 5pp scale matches the owner_share_jump rule; the Axonry move
+        # was +7pp owner / -7pp validator. Fires once per tempo, naming the
+        # largest move. Skips when either tempo lacks the split.
+        ps = prev.get("emission_split")
+        cs = f.get("emission_split")
+        if ps and cs:
+            try:
+                deltas = {k: float(cs[k]) - float(ps[k])
+                          for k in ("owner", "validator", "miner")}
+            except (KeyError, TypeError, ValueError):
+                deltas = {}
+            if deltas:
+                big_k, big_v = max(deltas.items(), key=lambda kv: abs(kv[1]))
+                if abs(big_v) > 0.05:
+                    out.append(_incident(
+                        "D1", "emission_split_change", f, "warning",
+                        "Emission split changed on SN%d (%s)" % (f["netuid"], name),
+                        "split owner %.2f -> %.2f (%+.1fpp), validator %.2f -> "
+                        "%.2f (%+.1fpp), miner %.2f -> %.2f (%+.1fpp)" % (
+                            ps["owner"], cs["owner"], deltas["owner"] * 100,
+                            ps["validator"], cs["validator"], deltas["validator"] * 100,
+                            ps["miner"], cs["miner"], deltas["miner"] * 100),
+                        "The subnet owner's emission split moved by more than "
+                        "5 points in one tempo — a parameter change, not "
+                        "churn. Matches the Axonry 2026-12-02 pattern (owner "
+                        "to the 33%% cap, per-UID emission vector -9.46%%).",
+                        {"split_prev": {k: round(v, 4) for k, v in ps.items()},
+                         "split": {k: round(v, 4) for k, v in cs.items()},
+                         "delta_pp": {k: round(v * 100, 2) for k, v in deltas.items()},
+                         "largest_move": big_k}))
     return out
 
 
@@ -295,23 +378,28 @@ def _vec_key(vec):
 
 
 def detect_d4(feats):
-    """Suspected weight-copying. Cosine similarity is NOT used: measured
-    median 1.000 even for rich vectors after excluding top-3 miners, so
-    any cosine threshold is meaningless. Instead: exact-duplicate rich
-    weight vectors (>=10 nonzero edges, byte-identical) sustained over
-    consecutive tempos, plus lagged exact duplicates B(t) == A(t-1).
-    Wording is always 'suspected', severity warning only. The measured
-    base rate (16% of rich pairs are exact duplicates in this window)
-    is reported in every incident so the reader can judge it.
+    """Suspected weight-copying — WATCHLIST ONLY (Phase 3 downgrade).
 
-    Calibration (measured 2026-12-09): exact duplicates are COMMON —
-    Yuma consensus makes honest validators' weights converge, so an
-    exact duplicate alone is not alert-worthy (it would fire ~187
-    times on 4 subnets in 2 days). Per the design fallback, D4 emits
-    INCIDENTS only for pairs with MUTUAL bond edges (each bonds the
-    other's uid — the collusion-ring signature); every other sustained
-    pair goes on the WATCHLIST, not as an alert. Returns
-    (incidents, watchlist)."""
+    Cosine similarity is NOT used: measured median 1.000 even for rich
+    vectors after excluding top-3 miners, so any cosine threshold is
+    meaningless. The detector finds exact-duplicate rich weight vectors
+    (>=10 nonzero edges, byte-identical) sustained over consecutive
+    tempos, plus lagged exact duplicates B(t) == A(t-1). Wording is
+    always 'suspected'. The measured base rate (23.0% of rich pairs are
+    exact duplicates in the full window) is reported in every entry so
+    the reader can judge it.
+
+    DOWNGRADE (2026-12-25, plan.md §6 fallback): NO pair becomes an
+    incident anymore — not even mutual-bond pairs. Evidence: base rate
+    23.0% (7,582/32,975 rich pairs per snapshot); 321 pairs sustain
+    >=3 tempos in one week (long runs are normal — weights are sticky);
+    only 60/321 sustained runs have mutual bonds; flagged pairs do NOT
+    earn systematically higher dividends (median flagged-pair dividend
+    / subnet-median dividend = 0.00, 53/76 below median), so the
+    mutual-bond gate had no independent support; and no labeled
+    weight-copying case exists to validate any threshold against. Any
+    stricter gate (longer runs, static vectors) would be
+    threshold-shopping without labels. Returns ([], watchlist)."""
     incidents = []
     watchlist = []
     name = feats[0].get("name") if feats else None
@@ -395,7 +483,7 @@ def detect_d4(feats):
              "bonds_mutual": mutual,
              "confidence": "medium" if mutual else "low",
              "base_rate_exact_duplicate_pairs": round(base_rate, 4)})
-        (incidents if mutual else watchlist).append(entry)
+        watchlist.append(entry)  # Phase 3 downgrade: D4 never alerts; all sustained pairs are watchlist
 
     # Lagged exact duplicates: B(t) == A(t-1), different validators.
     # A genuine copy event requires BOTH sides to have moved: the copier
@@ -459,7 +547,7 @@ def detect_d4(feats):
              "bonds_mutual": mutual,
              "confidence": "medium" if mutual else "low",
              "base_rate_exact_duplicate_pairs": round(base_rate, 4)})
-        (incidents if mutual else watchlist).append(entry)
+        watchlist.append(entry)  # Phase 3 downgrade: D4 never alerts; all sustained pairs are watchlist
     return incidents, watchlist
 
 

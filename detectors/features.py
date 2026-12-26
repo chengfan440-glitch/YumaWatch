@@ -15,6 +15,12 @@ sampled DB, 674 snapshots / 36 subnets):
   last_update can be ~200k blocks old), so filtering on `active`
   zeroes the signal. Documented deviation from the design draft.
 - `min_burn` is a hyperparameter in units of 1e-9 (990_000_000 ~= 0.99).
+- `emission_enabled` / `emission_weights` (Phase 4, 2026-12-25): the
+  subnet emission on/off flag and the owner/validator/miner split, read
+  from the payload when the sampler / archive fetcher captured them.
+  Frozen snapshots predate the capture, so both are None there and the
+  D1 sub-signals that read them simply do not fire — the frozen baseline
+  is untouched by construction.
 - The owner neuron (coldkey/hotkey match) exists in every sampled
   subnet; its emission share ranges 0.000-0.900.
 - Per-block emission of a subnet total is flat over the sampled
@@ -136,6 +142,31 @@ def extract_features(netuid, tempo_index, block, sampled_at, payload):
     immunity_remaining = None
     if isinstance(immunity, (int, float)) and birth_block:
         immunity_remaining = immunity - (block - birth_block)
+    # D1 mechanism fields (Phase 4): the emission on/off flag and the
+    # owner/validator/miner split. Both are None when the payload does not
+    # carry them (all frozen snapshots); detectors treat None as "no data"
+    # and skip, never as a signal.
+    raw_enabled = payload.get("emission_enabled")
+    if raw_enabled is True or raw_enabled == 1 or (
+            isinstance(raw_enabled, str) and raw_enabled.lower() in ("true", "1")):
+        emission_enabled = True
+    elif raw_enabled is False or raw_enabled == 0 or (
+            isinstance(raw_enabled, str) and raw_enabled.lower() in ("false", "0")):
+        emission_enabled = False
+    else:
+        emission_enabled = None
+    emission_split = None
+    ew = payload.get("emission_weights")
+    shares = (ew or {}).get("shares") if isinstance(ew, dict) else None
+    if isinstance(shares, dict) and shares:
+        try:
+            emission_split = {
+                "owner": float(shares["owner"]),
+                "validator": float(shares["validator"]),
+                "miner": float(shares["miner"]),
+            }
+        except (KeyError, TypeError, ValueError):
+            emission_split = None
 
     return {
         "netuid": netuid,
@@ -162,6 +193,8 @@ def extract_features(netuid, tempo_index, block, sampled_at, payload):
         "min_burn": min_burn_frac,
         "immunity_period": immunity,
         "immunity_remaining": immunity_remaining,
+        "emission_enabled": emission_enabled,
+        "emission_split": emission_split,
         "rich_weights": _rich_weights(payload.get("weights")),
         "bonds": payload.get("bonds") or {},
         "validator_consensus": validator_consensus,

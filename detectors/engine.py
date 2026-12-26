@@ -80,12 +80,43 @@ def _merge_episode(episode):
     return first
 
 
-def compute_fp_rates(incidents, n_baseline_subnets, window_weeks):
-    """Observed alert rate per subnet-week, per detector.
+def load_fp_calibration(out_dir):
+    """Embed the Phase 3 labeled-window FP calibration from backtest.json
+    (same output dir) when it exists; otherwise the observed-only fallback.
+    Single source of truth is backtest.json (written by backtest.py)."""
+    path = os.path.join(out_dir, "backtest.json")
+    try:
+        with open(path) as fh:
+            doc = json.load(fh)
+        cal = doc.get("fp_calibration")
+        if isinstance(cal, dict):
+            return cal
+    except Exception:
+        pass
+    return {
+        "method": "observed rates only — backtest.json not present; "
+                  "run detectors/backtest.py first for the labeled-window calibration",
+        "labeled_window_alerts": None,
+        "true_positives": None,
+        "false_positives": None,
+    }
 
-    This is a raw observed rate on the sampled window, NOT a calibrated
-    false-positive probability — calibration against labeled cases is
-    Phase 3 (Dec 25). The basis string says so on every incident.
+
+def compute_fp_rates(incidents, n_baseline_subnets, window_weeks):
+    """Observed alert rate per subnet-week, per detector, PLUS the
+    Phase 3 labeled-window calibration (see backtest.json).
+
+    The per-incident `fp_rate` number is still the observed rate on the
+    sampled window. It is NOT a false-positive probability. What Phase 3
+    adds (2026-12-25 archive backtest, 5 labeled cases, 18 alerts in
+    labeled case windows: 16 true positives, 2 false positives, both
+    root-caused) is the `fp_basis` text below and the top-level
+    `fp_calibration` block in incidents.json: per-detector FP shares
+    measured on labeled windows, with n stated. D1: 2/14 FP (14%);
+    D2: 0/4 FP (n=4 — wide uncertainty); D3/D5/D6: no alerts in any
+    labeled case window, so no calibrated FP exists for them (reported
+    as "not covered", never as 0%). D4 has no incidents anymore
+    (watchlist-only since the Phase 3 downgrade) and no incident rate.
     """
     counts = {}
     for inc in incidents:
@@ -96,9 +127,14 @@ def compute_fp_rates(incidents, n_baseline_subnets, window_weeks):
         rates[det] = (c / denom) if denom else None
     basis = (
         "observed alerts per subnet-week on the sampled window "
-        "(%d subnets with >=%d tempo points, %.2f weeks); NOT a "
-        "calibrated false-positive probability — calibration vs "
-        "labeled cases is Phase 3 (Dec 25 backtest)" % (
+        "(%d subnets with >=%d tempo points, %.2f weeks). NOT a "
+        "calibrated false-positive probability. Labeled-window "
+        "calibration (Phase 3, 2026-12-25 archive backtest): 18 alerts "
+        "in labeled case windows, 16 true positives, 2 false positives "
+        "(both root-caused — see backtest.json fp_calibration): D1 FP "
+        "share 2/14 (14%%), D2 0/4 (n=4, wide uncertainty); D3/D5/D6 "
+        "had no alerts in labeled windows (not covered, not 0%%); D4 "
+        "is watchlist-only and has no incident rate." % (
             n_baseline_subnets, MIN_POINTS, window_weeks)
     )
     for inc in incidents:
@@ -233,15 +269,20 @@ def main():
         "window_weeks": round(window_weeks, 3),
         "fp_rates_per_subnet_week": {k: (round(v, 3) if v is not None else None)
                                      for k, v in rates.items()},
+        "fp_calibration": load_fp_calibration(out_dir),
         "incidents": incidents,
         "watchlist": watchlist,
         "watchlist_note": (
-            "D4 suspected weight-copying pairs WITHOUT mutual bond edges. "
-            "Not alerts: exact-duplicate rich weight vectors are common "
-            "(~23% of rich-validator pairs on this 1.00-week frozen window, "
-            "7,582 of 32,975 per-snapshot pairs; 16% on the 2026-12-09 "
-            "2-day window), so these are listed for human "
-            "review only, with the base rate disclosed on each entry."),
+            "D4 suspected weight-copying pairs (Phase 3 downgrade, "
+            "2026-12-25: D4 is watchlist-only and never alerts — see "
+            "docs/DETECTORS.md). Exact-duplicate rich weight vectors "
+            "are common (~23.0% of rich-validator pairs on this "
+            "1.00-week frozen window, 7,582 of 32,975 per-snapshot "
+            "pairs), so these are listed for human review only, with "
+            "the base rate disclosed on each entry. The mutual-bond "
+            "gate was removed: flagged pairs do not systematically "
+            "earn higher dividends and no labeled copying case exists "
+            "to validate any threshold against."),
     }
     with open(os.path.join(out_dir, "incidents.json"), "w") as fh:
         json.dump(doc, fh, indent=1)
